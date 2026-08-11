@@ -1,0 +1,27 @@
+# ============================================
+# Discord Monitoring Bot - Docker Compose
+# ============================================
+
+services:
+  discord-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: discord-monitoring-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    # Si tu as un réseau avec Dokploy ou d'autres services:
+    # networks:
+    #   - monitoring
+
+    # Logs
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# networks:
+#   monitoring:
+#     external: true
