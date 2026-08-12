@@ -39,8 +39,10 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # Changer les permissions
-RUN chown -R botuser:botuser /app
+RUN chown -R botuser:botuser /app /data
 
-# Point d'entrée (fixe les permissions du volume puis switch vers botuser)
-ENTRYPOINT ["/entrypoint.sh"]
+# Basculer vers l'utilisateur non-root
+USER botuser
+
+# Point d'entrée
 CMD ["python3", "bot.py"]
