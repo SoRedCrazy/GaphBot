@@ -1,5 +1,5 @@
 """
-Gestionnaire de métriques - Collecte et met en cache les données
+Gestionnaire de métriques - Collecte, cache et historique des données
 """
 import asyncio
 import logging
@@ -8,15 +8,18 @@ from datetime import datetime, timedelta
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+from metrics_history import MetricsHistory
+
 
 class MetricsManager:
-    """Gère la collecte et le cache des métriques"""
+    """Gère la collecte, le cache et l'historique des métriques"""
 
-    def __init__(self, connectors):
+    def __init__(self, connectors, history: MetricsHistory = None):
         self.connectors = connectors
         self._cache = {}
         self._last_update = None
         self._cache_ttl = timedelta(seconds=5)  # Cache de 5 secondes
+        self.history = history or MetricsHistory()
 
     def get_all_metrics(self):
         """Retourne toutes les métriques en cache"""
@@ -37,7 +40,10 @@ class MetricsManager:
         try:
             proxmox = self.connectors["proxmox"]
             if proxmox.connect():
-                self._cache["proxmox"] = proxmox.get_node_metrics()
+                metrics = proxmox.get_node_metrics()
+                self._cache["proxmox"] = metrics
+                if metrics:
+                    self.history.store_metrics("proxmox", metrics)
                 logger.info("✅ Proxmox: métriques collectées")
             else:
                 self._cache["proxmox"] = None
@@ -50,7 +56,10 @@ class MetricsManager:
         try:
             dokploy = self.connectors["dokploy"]
             if dokploy.connect():
-                self._cache["dokploy"] = dokploy.get_server_metrics()
+                metrics = dokploy.get_server_metrics()
+                self._cache["dokploy"] = metrics
+                if metrics:
+                    self.history.store_metrics("dokploy", metrics)
                 logger.info("✅ Dokploy: métriques collectées")
             else:
                 self._cache["dokploy"] = None
@@ -63,11 +72,14 @@ class MetricsManager:
         try:
             synology = self.connectors["synology"]
             if synology.connect():
-                self._cache["synology"] = synology.get_system_metrics()
+                metrics = synology.get_system_metrics()
                 # Docker info si disponible
                 docker_info = synology.get_docker_info()
                 if docker_info:
-                    self._cache["synology"]["docker"] = docker_info
+                    metrics["docker"] = docker_info
+                self._cache["synology"] = metrics
+                if metrics:
+                    self.history.store_metrics("synology", metrics)
                 logger.info("✅ Synology: métriques collectées")
             else:
                 self._cache["synology"] = None

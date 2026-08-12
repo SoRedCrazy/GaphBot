@@ -5,6 +5,7 @@ Collecte et affiche les métriques de Proxmox, Dokploy et Synology en temps rée
 import discord
 from discord import app_commands
 import asyncio
+import io
 import logging
 import sys
 import os
@@ -15,7 +16,9 @@ from config import (
     DISCORD_CHANNEL_ID,
     PROXMOX_HOST, PROXMOX_USER, PROXMOX_PASSWORD, PROXMOX_VERIFY_SSL,
     DOKPLOY_HOST, DOKPLOY_API_KEY,
+    DOKPLOY_SSH_HOST, DOKPLOY_SSH_PORT, DOKPLOY_SSH_USER, DOKPLOY_SSH_PASSWORD,
     SYNOLOGY_HOST, SYNOLOGY_USER, SYNOLOGY_PASSWORD,
+    SYNOLOGY_SSH_HOST, SYNOLOGY_SSH_PORT, SYNOLOGY_SSH_USER, SYNOLOGY_SSH_PASSWORD,
     REFRESH_INTERVAL,
     validate_config
 )
@@ -59,12 +62,20 @@ class MonitoringBot(discord.Client):
             ),
             "dokploy": DokployConnector(
                 host=DOKPLOY_HOST,
-                api_key=DOKPLOY_API_KEY
+                api_key=DOKPLOY_API_KEY,
+                ssh_host=DOKPLOY_SSH_HOST,
+                ssh_port=DOKPLOY_SSH_PORT,
+                ssh_user=DOKPLOY_SSH_USER,
+                ssh_password=DOKPLOY_SSH_PASSWORD
             ),
             "synology": SynologyConnector(
                 host=SYNOLOGY_HOST,
                 user=SYNOLOGY_USER,
-                password=SYNOLOGY_PASSWORD
+                password=SYNOLOGY_PASSWORD,
+                ssh_host=SYNOLOGY_SSH_HOST,
+                ssh_port=SYNOLOGY_SSH_PORT,
+                ssh_user=SYNOLOGY_SSH_USER,
+                ssh_password=SYNOLOGY_SSH_PASSWORD
             )
         }
 
@@ -170,6 +181,131 @@ class MonitoringBot(discord.Client):
             await self.metrics_manager.refresh_all()
             await interaction.followup.send("✅ Métriques rafraîchies!", ephemeral=True)
 
+        # Chart - Vue d'ensemble
+        @tree.command(name="chart", description="📈 Graphiques temporels des métriques")
+        @app_commands.describe(
+            server="Serveur à afficher",
+            metric="Type de graphique",
+            hours="Période en heures (1-168)"
+        )
+        async def chart(interaction: discord.Interaction,
+                        server: str,
+                        metric: str = "overview",
+                        hours: int = 24):
+            await interaction.response.defer()
+            from chart_generator import (
+                generate_overview_chart,
+                generate_cpu_chart,
+                generate_memory_chart,
+                generate_disk_chart,
+                generate_comparison_chart
+            )
+
+            hours = max(1, min(hours, 168))
+            server_lower = server.lower()
+
+            # Déterminer le type de graphique
+            if server_lower == "all" or server_lower == "tous":
+                # Comparaison de tous les serveurs
+                histories = {}
+                for server_type in ["proxmox", "dokploy", "synology"]:
+                    hist = self.metrics_manager.history.get_history(server_type, hours)
+                    if hist:
+                        display_name = server_type.capitalize()
+                        histories[display_name] = hist
+
+                if len(histories) >= 2:
+                    chart_data = generate_comparison_chart(histories, hours)
+                    file = discord.File(io.BytesIO(chart_data), filename="comparison.png")
+                    await interaction.followup.send(
+                        f"📊 Comparaison ({hours}h)",
+                        file=file
+                    )
+                else:
+                    await interaction.followup.send(
+                        "⚠️ Données insuffisantes pour la comparaison. "
+                        "Attendez quelques cycles de collecte."
+                    )
+            else:
+                # Trouver le serveur
+                server_map = {
+                    "proxmox": "proxmox",
+                    "dokploy": "dokploy",
+                    "synology": "synology",
+                }
+                server_type = server_map.get(server_lower)
+                if not server_type:
+                    await interaction.followup.send(
+                        "⚠️ Serveur inconnu. Utilisez: `proxmox`, `dokploy`, `synology`, ou `all`"
+                    )
+                    return
+
+                history = self.metrics_manager.history.get_history(server_type, hours)
+                if not history or len(history) < 2:
+                    await interaction.followup.send(
+                        f"⚠️ Données insuffisantes pour {server_type}. "
+                        f"Attendez quelques cycles de collecte (au moins 2 points)."
+                    )
+                    return
+
+                display_name = server_type.capitalize()
+
+                if metric == "overview" or metric == "all":
+                    chart_data = generate_overview_chart(history, display_name, hours)
+                    label = f"📊 {display_name} — Aperçu ({hours}h)"
+                elif metric == "cpu":
+                    chart_data = generate_cpu_chart(history, display_name, hours)
+                    label = f"🔥 {display_name} — CPU & Load ({hours}h)"
+                elif metric == "memory" or metric == "ram":
+                    chart_data = generate_memory_chart(history, display_name, hours)
+                    label = f"💾 {display_name} — Mémoire ({hours}h)"
+                elif metric == "disk":
+                    chart_data = generate_disk_chart(history, display_name, hours)
+                    label = f"💿 {display_name} — Disques ({hours}h)"
+                else:
+                    await interaction.followup.send(
+                        f"⚠️ Métrique inconnue '{metric}'. Utilisez: `overview`, `cpu`, `memory`, `disk`"
+                    )
+                    return
+
+                file = discord.File(io.BytesIO(chart_data), filename=f"{server_type}_{metric}.png")
+                await interaction.followup.send(label, file=file)
+
+        # Stats
+        @tree.command(name="stats", description="📉 Statistiques (min/max/moy) sur une période")
+        @app_commands.describe(server="Serveur", hours="Période en heures")
+        async def stats(interaction: discord.Interaction, server: str, hours: int = 24):
+            await interaction.response.defer()
+            server_lower = server.lower()
+            server_map = {"proxmox": "proxmox", "dokploy": "dokploy", "synology": "synology"}
+            server_type = server_map.get(server_lower)
+            if not server_type:
+                await interaction.followup.send("⚠️ Serveur inconnu.")
+                return
+
+            s = self.metrics_manager.history.get_stats(server_type, hours)
+            if not s.get("count"):
+                await interaction.followup.send("⚠️ Aucune donnée disponible.")
+                return
+
+            display_name = server_type.capitalize()
+            embed = discord.Embed(
+                title=f"📉 {display_name} — Statistiques ({hours}h)",
+                color=0x5865F2,
+                timestamp=datetime.now()
+            )
+            embed.add_field(name="📊 Échantillons", value=str(s["count"]), inline=True)
+            embed.add_field(name="🔥 CPU",
+                           value=f"Min: {s['cpu_min']:.1f}% | Max: {s['cpu_max']:.1f}% | Moy: {s['cpu_avg']:.1f}%",
+                           inline=False)
+            embed.add_field(name="💾 RAM",
+                           value=f"Min: {s['mem_min']:.1f}% | Max: {s['mem_max']:.1f}% | Moy: {s['mem_avg']:.1f}%",
+                           inline=False)
+            embed.add_field(name="⚡ Load",
+                           value=f"Min: {s['load_min']:.2f} | Max: {s['load_max']:.2f} | Moy: {s['load_avg']:.2f}",
+                           inline=False)
+            await interaction.followup.send(embed=embed)
+
         # Help
         @tree.command(name="help", description="❓ Affiche l'aide")
         async def help_cmd(interaction: discord.Interaction):
@@ -186,6 +322,8 @@ class MonitoringBot(discord.Client):
                 ("`/proxmox-vms`", "📦 VMs et LXCs Proxmox"),
                 ("`/dokploy`", "🚀 Métriques Dokploy"),
                 ("`/synology`", "🏠 Métriques Synology NAS"),
+                ("`/chart`", "📈 Graphiques temporels (CPU, RAM, etc.)"),
+                ("`/stats`", "📉 Statistiques min/max/moy"),
                 ("`/refresh`", "🔄 Force une mise à jour"),
                 ("`/help`", "❓ Cette aide"),
             ]
@@ -318,11 +456,14 @@ class MonitoringBot(discord.Client):
         if proxmox:
             cpu = proxmox["cpu"]["usage_percent"]
             mem = proxmox["memory"]["used_percent"]
+            disk_pct = proxmox.get("storage", {}).get("used_percent", 0.0)
+            disks = proxmox.get("disks", [])
             cpu_bar = create_progress_bar(cpu)
             mem_bar = create_progress_bar(mem)
+            disk_bar = create_progress_bar(disk_pct)
             embed.add_field(
                 name="🖥️  Proxmox VE",
-                value=f"```node: {proxmox['node']}\n🔥 CPU: {cpu_bar}\n💾 RAM: {mem_bar}\n🔄 Uptime: {proxmox['uptime_human']}\n💿 Disques: {len(proxmox['disks'])}```",
+                value=f"```node: {proxmox['node']}\n🔥 CPU: {cpu_bar}\n💾 RAM: {mem_bar}\n💿 Disk: {disk_bar}\n🔄 Uptime: {proxmox['uptime_human']}\n💿 Disques: {len(disks)}```",
                 inline=False
             )
         else:
@@ -337,9 +478,15 @@ class MonitoringBot(discord.Client):
         if dokploy:
             apps = dokploy.get("apps", {})
             containers = dokploy.get("containers", {})
+            cpu = dokploy.get("cpu", {})
+            mem = dokploy.get("memory", {})
+            disk = dokploy.get("disk", {})
+            cpu_bar = create_progress_bar(cpu.get("usage_percent", 0))
+            mem_bar = create_progress_bar(mem.get("used_percent", 0))
+            disk_bar = create_progress_bar(disk.get("used_percent", 0))
             embed.add_field(
                 name="🚀 Dokploy",
-                value=f"```📦 Apps: {apps.get('running', 0)}/{apps.get('total', 0)}\n🐳 Containers: {containers.get('running', 0)}/{containers.get('total', 0)}\n💾 Volumes: {dokploy.get('volumes', {}).get('total', 0)}```",
+                value=f"```🔥 CPU: {cpu_bar}\n💾 RAM: {mem_bar}\n💿 Disk: {disk_bar}\n📦 Apps: {apps.get('running', 0)}/{apps.get('total', 0)}\n🐳 Containers: {containers.get('running', 0)}/{containers.get('total', 0)}\n💾 Volumes: {dokploy.get('volumes', {}).get('total', 0)}```",
                 inline=False
             )
         else:
@@ -352,8 +499,6 @@ class MonitoringBot(discord.Client):
         # === SYNOLOGY ===
         synology = metrics.get("synology")
         if synology:
-            # Nouvelle structure: uptime est une string, pas un dict
-            # CPU et memory ont changé aussi
             model = synology.get("model", "N/A")
             uptime = synology.get("uptime", "N/A")
             if isinstance(uptime, dict):
@@ -361,10 +506,15 @@ class MonitoringBot(discord.Client):
             temp = synology.get("temperature", {}).get("celsius", 0)
             cpu_vendor = synology.get("cpu", {}).get("vendor", "N/A")
             cpu_cores = synology.get("cpu", {}).get("cores", 0)
-            mem_total = synology.get("memory", {}).get("total_human", "N/A")
+            cpu_pct = synology.get("cpu", {}).get("usage_percent", 0)
+            mem_pct = synology.get("memory", {}).get("used_percent", 0)
+            disk_pct = synology.get("disk", {}).get("used_percent", 0)
+            cpu_bar = create_progress_bar(cpu_pct)
+            mem_bar = create_progress_bar(mem_pct)
+            disk_bar = create_progress_bar(disk_pct)
             embed.add_field(
                 name="🏠 Synology NAS",
-                value=f"```model: {model}\n🔥 CPU: {cpu_vendor} ({cpu_cores} cœurs)\n💾 RAM: {mem_total}\n🌡️  Temp: {temp}°C\n🔄 Uptime: {uptime}```",
+                value=f"```model: {model}\n🔥 CPU: {cpu_bar}\n💾 RAM: {mem_bar}\n💿 Disk: {disk_bar}\n🌡️  Temp: {temp}°C\n🔄 Uptime: {uptime}```",
                 inline=False
             )
         else:

@@ -108,22 +108,26 @@ class ProxmoxConnector:
             else:
                 load_1m = 0
 
-            # Récupère les infos disque
+            # Récupère les infos disque (disques physiques)
             disks = []
             disk_data = self._safe_get(lambda: self.api.nodes(node).disks.get(), [])
             if disk_data:
                 for disk in disk_data:
-                    total = disk.get("total", 0) or 1
-                    used = disk.get("used", 0) or 0
                     disks.append({
                         "id": disk.get("disk", "unknown"),
                         "dev": disk.get("dev", "unknown"),
-                        "total": total,
-                        "used": used,
-                        "used_percent": round((used / total * 100) if total > 0 else 0, 1),
                         "model": disk.get("model", "unknown"),
                         "health": disk.get("smart", {}).get("status", "unknown") if isinstance(disk.get("smart"), dict) else "unknown"
                     })
+
+            # Récupère les stats de stockage depuis l'API storage
+            storage_data = self._safe_get(lambda: self.api.nodes(node).storage.get(), [])
+            storage_total = 0
+            storage_used = 0
+            if storage_data:
+                for store in storage_data:
+                    storage_total += store.get("total", 0) or 0
+                    storage_used += store.get("used", 0) or 0
 
             # Récupère les stats réseau
             network = []
@@ -141,8 +145,8 @@ class ProxmoxConnector:
                             "type": iface.get("type", "unknown")
                         })
 
-            # Récupère les infos système
-            system = self._safe_get(lambda: self.api.nodes(node).system.get(), {})
+            # Récupère la version Proxmox (endpoint /version)
+            version_info = self._safe_get(lambda: self.api.version.get(), {})
 
             return {
                 "node": node,
@@ -169,9 +173,14 @@ class ProxmoxConnector:
                     "used_percent": swap_percent
                 },
                 "disks": disks,
+                "storage": {
+                    "total": storage_total,
+                    "used": storage_used,
+                    "used_percent": round((storage_used / storage_total * 100) if storage_total > 0 else 0, 1)
+                },
                 "network": network,
-                "version": system.get("version", "unknown"),
-                "kernel": system.get("kernel", "unknown")
+                "version": version_info.get("version", "unknown"),
+                "kernel": status.get("kernel", "unknown")
             }
         except Exception as e:
             self._connected = False

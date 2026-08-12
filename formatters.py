@@ -320,10 +320,12 @@ def create_dashboard_embed(proxmox_metrics, dokploy_metrics, synology_metrics):
     if proxmox_metrics:
         cpu = proxmox_metrics["cpu"]["usage_percent"]
         mem = proxmox_metrics["memory"]["used_percent"]
+        uptime = proxmox_metrics.get("uptime_human", "N/A")
+        disk_count = len(proxmox_metrics.get("disks", []))
         status = "🟢" if max(cpu, mem) < 70 else "🟡" if max(cpu, mem) < 90 else "🔴"
         embed.add_field(
             name=f"{status} Proxmox VE",
-            value=f"```CPU: {cpu}% | RAM: {mem}%\nUptime: {proxmox_metrics['uptime_human']}```",
+            value=f"```🔥 CPU: {create_progress_bar(cpu)}\n💾 RAM: {create_progress_bar(mem)}\n🔄 Uptime: {uptime}\n💿 Disques: {disk_count}```",
             inline=True
         )
     else:
@@ -335,11 +337,15 @@ def create_dashboard_embed(proxmox_metrics, dokploy_metrics, synology_metrics):
 
     # Dokploy
     if dokploy_metrics:
+        cpu = dokploy_metrics.get("cpu", {}).get("usage_percent", 0)
+        mem = dokploy_metrics.get("memory", {}).get("used_percent", 0)
+        disk = dokploy_metrics.get("disk", {}).get("used_percent", 0)
         apps = dokploy_metrics.get("apps", {})
         containers = dokploy_metrics.get("containers", {})
+        status = "🟢" if max(cpu, mem) < 70 else "🟡" if max(cpu, mem) < 90 else "🔴"
         embed.add_field(
-            name="🟢 Dokploy",
-            value=f"```Apps: {apps.get('running', 0)}/{apps.get('total', 0)}\nContainers: {containers.get('running', 0)}/{containers.get('total', 0)}```",
+            name=f"{status} Dokploy",
+            value=f"```🔥 CPU: {create_progress_bar(cpu)}\n💾 RAM: {create_progress_bar(mem)}\n💿 Disk: {create_progress_bar(disk)}\n📦 Apps: {apps.get('running', 0)}/{apps.get('total', 0)}```",
             inline=True
         )
     else:
@@ -351,6 +357,9 @@ def create_dashboard_embed(proxmox_metrics, dokploy_metrics, synology_metrics):
 
     # Synology
     if synology_metrics:
+        cpu = synology_metrics.get("cpu", {}).get("usage_percent", 0)
+        mem = synology_metrics.get("memory", {}).get("used_percent", 0)
+        disk = synology_metrics.get("disk", {}).get("used_percent", 0)
         temp = synology_metrics.get("temperature", {}).get("celsius", 0)
         uptime = synology_metrics.get("uptime", "N/A")
         # uptime est maintenant une string directement (ex: "103:45:03")
@@ -360,7 +369,7 @@ def create_dashboard_embed(proxmox_metrics, dokploy_metrics, synology_metrics):
         model = synology_metrics.get("model", "N/A")
         embed.add_field(
             name=f"{status} Synology NAS",
-            value=f"```{model}\nTemp: {temp}°C | Uptime: {uptime}```",
+            value=f"```{model}\n🔥 CPU: {create_progress_bar(cpu)}\n💾 RAM: {create_progress_bar(mem)}\n💿 Disk: {create_progress_bar(disk)}\n🌡️  Temp: {temp}°C | Uptime: {uptime}```",
             inline=True
         )
     else:

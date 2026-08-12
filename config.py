@@ -19,11 +19,19 @@ PROXMOX_VERIFY_SSL = os.getenv("PROXMOX_VERIFY_SSL", "false").lower() == "true"
 # Dokploy
 DOKPLOY_HOST = os.getenv("DOKPLOY_HOST", "http://192.168.1.101:3000").rstrip("/")
 DOKPLOY_API_KEY = os.getenv("DOKPLOY_API_KEY", "")
+DOKPLOY_SSH_HOST = os.getenv("DOKPLOY_SSH_HOST", "")
+DOKPLOY_SSH_PORT = int(os.getenv("DOKPLOY_SSH_PORT", "22"))
+DOKPLOY_SSH_USER = os.getenv("DOKPLOY_SSH_USER", "")
+DOKPLOY_SSH_PASSWORD = os.getenv("DOKPLOY_SSH_PASSWORD", "")
 
 # Synology
 SYNOLOGY_HOST = os.getenv("SYNOLOGY_HOST", "https://192.168.1.102:5001").rstrip("/")
 SYNOLOGY_USER = os.getenv("SYNOLOGY_USER", "")
 SYNOLOGY_PASSWORD = os.getenv("SYNOLOGY_PASSWORD", "")
+SYNOLOGY_SSH_HOST = os.getenv("SYNOLOGY_SSH_HOST", "")
+SYNOLOGY_SSH_PORT = int(os.getenv("SYNOLOGY_SSH_PORT", "22"))
+SYNOLOGY_SSH_USER = os.getenv("SYNOLOGY_SSH_USER", "")
+SYNOLOGY_SSH_PASSWORD = os.getenv("SYNOLOGY_SSH_PASSWORD", "")
 
 # Configuration générale
 REFRESH_INTERVAL = int(os.getenv("REFRESH_INTERVAL", "30"))

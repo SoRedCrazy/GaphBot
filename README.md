@@ -61,11 +61,19 @@ PROXMOX_VERIFY_SSL=false
 # Dokploy (optionnel)
 DOKPLOY_HOST=http://votre-dokploy:8080
 DOKPLOY_API_KEY=votre_cle_api
+DOKPLOY_SSH_HOST=192.168.x.x
+DOKPLOY_SSH_PORT=22
+DOKPLOY_SSH_USER=votre_utilisateur_ssh
+DOKPLOY_SSH_PASSWORD=votre_mot_de_passe_ssh
 
 # Synology (optionnel)
 SYNOLOGY_HOST=https://votre-synology:5001
 SYNOLOGY_USER=votre_utilisateur
 SYNOLOGY_PASSWORD=votre_mot_de_passe
+SYNOLOGY_SSH_HOST=192.168.x.x
+SYNOLOGY_SSH_PORT=22
+SYNOLOGY_SSH_USER=votre_utilisateur_ssh
+SYNOLOGY_SSH_PASSWORD=votre_mot_de_passe_ssh
 ```
 
 6. **Lancer le bot** :
@@ -88,9 +96,18 @@ python bot.py
 | `PROXMOX_VERIFY_SSL` | Vérifier le certificat SSL Proxmox | Non |
 | `DOKPLOY_HOST` | URL du serveur Dokploy | Non |
 | `DOKPLOY_API_KEY` | Clé API Dokploy | Non |
+| `DOKPLOY_SSH_HOST` | Adresse IP SSH du serveur Dokploy | Non |
+| `DOKPLOY_SSH_PORT` | Port SSH Dokploy (défaut: 22) | Non |
+| `DOKPLOY_SSH_USER` | Utilisateur SSH Dokploy | Non |
+| `DOKPLOY_SSH_PASSWORD` | Mot de passe SSH Dokploy | Non |
 | `SYNOLOGY_HOST` | URL du serveur Synology | Non |
 | `SYNOLOGY_USER` | Utilisateur Synology | Non |
 | `SYNOLOGY_PASSWORD` | Mot de passe Synology | Non |
+| `SYNOLOGY_SSH_HOST` | Adresse IP SSH du NAS Synology | Non |
+| `SYNOLOGY_SSH_PORT` | Port SSH Synology (défaut: 22) | Non |
+| `SYNOLOGY_SSH_USER` | Utilisateur SSH Synology | Non |
+| `SYNOLOGY_SSH_PASSWORD` | Mot de passe SSH Synology | Non |
+
 
 ### Seuils d'alerte
 

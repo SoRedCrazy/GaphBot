@@ -1,21 +1,28 @@
 """
 Connecteur Synology - Récupère les métriques depuis l'API DSM
-Utilise SYNO.Core.System (info disponibles selon permissions)
+Métriques dynamiques (CPU/RAM/Disk) via SSH
+Infos statiques via SYNO.Core.System
 """
+import subprocess
 import requests
 from datetime import datetime
 
 
 class SynologyConnector:
-    """Connecteur pour Synology NAS (DSM API)"""
+    """Connecteur pour Synology NAS (DSM API + SSH)"""
 
-    def __init__(self, host, user, password):
+    def __init__(self, host, user, password, ssh_host="", ssh_port=22, ssh_user="", ssh_password=""):
         self.host = host.rstrip('/')
         self.user = user
         self.password = password
+        self.ssh_host = ssh_host
+        self.ssh_port = ssh_port
+        self.ssh_user = ssh_user
+        self.ssh_password = ssh_password
         self._session = requests.Session()
         self._sid = None
         self._connected = False
+        self._ssh_connected = False
         self._last_error = None
 
     def connect(self):
@@ -64,6 +71,100 @@ class SynologyConnector:
     def last_error(self):
         return self._last_error
 
+    def _ssh_connect(self):
+        """Teste la connexion SSH au NAS Synology"""
+        if not self.ssh_host or not self.ssh_user:
+            return False
+        try:
+            result = subprocess.run(
+                ["sshpass", "-p", self.ssh_password, "ssh",
+                 "-o", "StrictHostKeyChecking=no",
+                 "-o", "ConnectTimeout=5",
+                 "-p", str(self.ssh_port),
+                 f"{self.ssh_user}@{self.ssh_host}",
+                 "echo connected"],
+                capture_output=True, text=True, timeout=10
+            )
+            self._ssh_connected = result.returncode == 0
+            return self._ssh_connected
+        except FileNotFoundError:
+            self._ssh_connected = False
+            return False
+        except Exception:
+            self._ssh_connected = False
+            return False
+
+    def _ssh_exec(self, command):
+        """Exécute une commande SSH sur le NAS Synology"""
+        if not self._ssh_connected:
+            if not self._ssh_connect():
+                return None
+        try:
+            result = subprocess.run(
+                ["sshpass", "-p", self.ssh_password, "ssh",
+                 "-o", "StrictHostKeyChecking=no",
+                 "-o", "ConnectTimeout=5",
+                 "-p", str(self.ssh_port),
+                 f"{self.ssh_user}@{self.ssh_host}",
+                 command],
+                capture_output=True, text=True, timeout=10
+            )
+            if result.returncode == 0:
+                return result.stdout.strip()
+            return None
+        except Exception:
+            return None
+
+    def _get_system_metrics_via_ssh(self):
+        """Récupère CPU, RAM, Disk via SSH (méthodes directes sur le système)"""
+        if not self._ssh_connected:
+            if not self._ssh_connect():
+                return None
+
+        # CPU: top -bn1, colonne %Cpu(s), on prend idle ($8) puis 100 - idle
+        cpu_idle_raw = self._ssh_exec("LC_ALL=C top -bn1 | grep '^%Cpu' | awk '{print $8}'")
+        cpu_percent = 0.0
+        if cpu_idle_raw:
+            try:
+                cpu_idle = float(cpu_idle_raw.replace(',', '.'))
+                cpu_percent = round(100.0 - cpu_idle, 1)
+            except (ValueError, IndexError):
+                pass
+
+        # RAM: free -m
+        free_raw = self._ssh_exec("LC_ALL=C free -m | grep '^Mem:'")
+        memory_used = 0
+        memory_total = 0
+        memory_percent = 0.0
+        if free_raw:
+            try:
+                parts = free_raw.split()
+                # Mem: total used free shared buff/cache available
+                memory_total = int(parts[1])
+                memory_used = int(parts[2])
+                if memory_total > 0:
+                    memory_percent = round((memory_used / memory_total) * 100, 1)
+            except (ValueError, IndexError):
+                pass
+
+        # Disk: df -P /
+        df_raw = self._ssh_exec("LC_ALL=C df -P / | tail -1")
+        disk_percent = 0.0
+        if df_raw:
+            try:
+                parts = df_raw.split()
+                disk_percent = float(parts[4].replace('%', ''))
+            except (ValueError, IndexError):
+                pass
+
+        return {
+            "cpu_percent": cpu_percent,
+            "memory_used": memory_used,
+            "memory_total": memory_total,
+            "memory_percent": memory_percent,
+            "disk_percent": disk_percent
+        }
+
     def _api_call(self, api, method, version=1, **kwargs):
         """Effectue un appel API via entry.cgi avec le SID"""
         if not self.is_connected:
@@ -109,15 +210,37 @@ class SynologyConnector:
             return None
 
     def get_system_metrics(self):
-        """Récupère les métriques système du NAS"""
+        """Récupère les métriques système du NAS (infos statiques API + métriques dynamiques SSH)"""
         if not self.is_connected:
             if not self.connect():
                 return None
 
-        # Récupérer les infos système
+        # Récupérer les infos système statiques via API
         sys_info = self._get_system_info()
         if not sys_info:
             return None
+
+        # Récupérer les métriques dynamiques via SSH
+        ssh_metrics = self._get_system_metrics_via_ssh()
+
+        # CPU
+        cpu_percent = 0.0
+        if ssh_metrics:
+            cpu_percent = ssh_metrics.get("cpu_percent", 0.0)
+
+        # Memory
+        memory_used = 0
+        memory_total = 0
+        memory_percent = 0.0
+        if ssh_metrics:
+            memory_used = ssh_metrics.get("memory_used", 0)
+            memory_total = ssh_metrics.get("memory_total", 0)
+            memory_percent = ssh_metrics.get("memory_percent", 0.0)
+
+        # Disk
+        disk_percent = 0.0
+        if ssh_metrics:
+            disk_percent = ssh_metrics.get("disk_percent", 0.0)
 
         metrics = {
             "type": "synology",
@@ -127,6 +250,7 @@ class SynologyConnector:
             "model": sys_info.get("model", "N/A"),
             "firmware": sys_info.get("firmware", "N/A"),
             "cpu": {
+                "usage_percent": cpu_percent,
                 "vendor": sys_info.get("cpu_vendor", "N/A"),
                 "family": sys_info.get("cpu_family", "N/A"),
                 "series": sys_info.get("cpu_series", "N/A"),
@@ -134,8 +258,14 @@ class SynologyConnector:
                 "clock_speed_mhz": sys_info.get("cpu_clock_speed", 0)
             },
             "memory": {
+                "used": memory_used,
+                "total": memory_total,
+                "used_percent": memory_percent,
                 "total_mb": sys_info.get("ram_size", 0),
                 "total_human": f"{sys_info.get('ram_size', 0) / 1024:.1f} GB"
+            },
+            "disk": {
+                "used_percent": disk_percent
             },
             "temperature": {
                 "celsius": sys_info.get("sys_temp", 0),
@@ -149,8 +279,8 @@ class SynologyConnector:
         return metrics
 
     def _get_system_info(self):
-        """Récupère les infos système via SYNO.Core.System"""
-        data = self._api_call("SYNO.Core.System", "info", 3)
+        """Récupère les infos système via SYNO.Core.System (version 1)"""
+        data = self._api_call("SYNO.Core.System", "info", 1)
         if data and data.get("success"):
             info = data.get("data", {})
             return {
