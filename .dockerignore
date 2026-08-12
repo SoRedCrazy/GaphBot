@@ -27,4 +27,4 @@ README.md
 test_*.py
 
 # OpenAPI spec (not needed in container)
-endpoint dokploy.tct
+metrics_history.db
