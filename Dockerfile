@@ -35,8 +35,6 @@ RUN mkdir -p /data
 # Copier le code source
 COPY bot.py config.py formatters.py metrics_manager.py metrics_history.py commands.py ./
 COPY connectors/ connectors/
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
 
 # Changer les permissions
 RUN chown -R botuser:botuser /app /data
