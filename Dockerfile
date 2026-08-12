@@ -30,17 +30,17 @@ RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
 # Créer le dossier de données pour la base SQLite
-RUN mkdir -p /data && chown botuser:botuser /data
+RUN mkdir -p /data
 
 # Copier le code source
 COPY bot.py config.py formatters.py metrics_manager.py metrics_history.py commands.py ./
 COPY connectors/ connectors/
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 # Changer les permissions
 RUN chown -R botuser:botuser /app
 
-# Basculer vers l'utilisateur non-root
-USER botuser
-
-# Point d'entrée
+# Point d'entrée (fixe les permissions du volume puis switch vers botuser)
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["python3", "bot.py"]
