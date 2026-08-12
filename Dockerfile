@@ -14,6 +14,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 # Installer les dépendances système nécessaires
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc \
+    openssh-client \
+    sshpass \
     && rm -rf /var/lib/apt/lists/*
 
 # Créer un utilisateur non-root pour la sécurité
@@ -28,7 +30,7 @@ RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
 # Copier le code source
-COPY bot.py config.py formatters.py metrics_manager.py commands.py ./
+COPY bot.py config.py formatters.py metrics_manager.py metrics_history.py commands.py ./
 COPY connectors/ connectors/
 
 # Changer les permissions
