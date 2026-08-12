@@ -29,6 +29,9 @@ COPY requirements.txt .
 RUN pip install --upgrade pip && \
     pip install -r requirements.txt
 
+# Créer le dossier de données pour la base SQLite
+RUN mkdir -p /data && chown botuser:botuser /data
+
 # Copier le code source
 COPY bot.py config.py formatters.py metrics_manager.py metrics_history.py commands.py ./
 COPY connectors/ connectors/

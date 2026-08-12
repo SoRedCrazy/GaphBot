@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_DB_PATH = "metrics_history.db"
+DEFAULT_DB_PATH = os.environ.get("METRICS_DB_PATH", "metrics_history.db")
 
 
 class MetricsHistory:

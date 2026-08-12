@@ -11,6 +11,13 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      - METRICS_DB_PATH=/data/metrics_history.db
+    volumes:
+      - metrics_data:/data
+
+volumes:
+  metrics_data:
     # Si tu as un réseau avec Dokploy ou d'autres services:
     # networks:
     #   - monitoring
